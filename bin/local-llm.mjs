@@ -151,14 +151,17 @@ if (flag("--run")) {
   // the key goes in as opencode's {file:…} reference, so its value is never in our env or argv
   const options = paid ? { baseURL: DS_URL, apiKey: `{file:${DS_KEY_FILE}}` } : { baseURL: url };
   const inline = { provider: { [id]: { npm: "@ai-sdk/openai-compatible", name: paid ? "DeepSeek" : "Ollama (Tailnet)", options, models } } };
-  // stops accidental reads of credentials; a model with a shell can still get around it
-  const permission = { external_directory: "deny", read: { "*.env": "deny", "*.env.*": "deny", "*.env.example": "allow" }, bash: Object.fromEntries(["*/.config/deepseek*", "*/.ssh*", "*/.aws*", "*/.kube*", "*/.env*", "* .env*"].map((p) => [p, "deny"])) };
+  // stops accidental reads of credentials; a model with a shell can still get around it.
+  // Deny rules only, set per agent: opencode appends those to the user's and repo's rules, whereas
+  // top-level objects would replace a repo's own "bash": "deny" or "read": "deny"
+  const permission = { external_directory: "deny", read: { "*.env": "deny", "*.env.*": "deny" }, bash: Object.fromEntries(["*/.config/deepseek*", "*/.ssh*", "*/.aws*", "*/.kube*", "*/.env*", "* .env*"].map((p) => [p, "deny"])) };
+  const agent = Object.fromEntries(["build", "plan", "general", "explore"].map((a) => [a, { permission }]));
   // the agent gets a shell, so it only inherits what that needs: no tokens or CLAUDE_* from this session
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(PATH|HOME|USER|LOGNAME|SHELL|TMPDIR|LANG|LC_\w+|TERM|XDG_\w+)$/.test(k)));
   const bin = existsSync(join(homedir(), ".opencode", "bin", "opencode")) ? join(homedir(), ".opencode", "bin", "opencode") : "opencode";
   const args = ["run", "-m", `${id}/${model}`, ...(mode === "explore" ? ["--agent", "plan"] : []), "--dir", dir, prompt];
   console.error(`local-llm: opencode ${mode} on ${provider}/${model} (tier ${tier}) in ${dir}`);
-  const r = spawnSync(bin, args, { cwd: dir, encoding: "utf8", input: "", timeout: timeoutS * 1000, maxBuffer: 64 << 20, env: { ...env, OPENCODE_CONFIG_CONTENT: JSON.stringify({ ...inline, permission }) } });
+  const r = spawnSync(bin, args, { cwd: dir, encoding: "utf8", input: "", timeout: timeoutS * 1000, maxBuffer: 64 << 20, env: { ...env, OPENCODE_CONFIG_CONTENT: JSON.stringify({ ...inline, agent }) } });
   // the agent has a shell, so scrub the key from anything it echoes
   const scrub = (t) => (key ? (t || "").replaceAll(key, "[redacted]") : t || "");
   const failed = r.error || r.status !== 0;
