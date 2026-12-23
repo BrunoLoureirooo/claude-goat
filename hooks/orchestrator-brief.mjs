@@ -35,7 +35,7 @@ function localMode(briefFile) {
     if (!up && !deepseek?.available) return "";
     const rules = readFileSync(join(briefFile, "..", "orchestrator-local.md"), "utf8");
     const line = (o) => Object.entries(o).map(([t, m]) => `${t}=${m ?? "none"}`).join(", ");
-    const local = up ? `UP at ${url} — tiers: ${line(tiers)}` : `DOWN at ${url}`;
+    const local = up ? `UP at ${url} — tiers: ${line(tiers)}` : `DOWN at ${url}${deepseek?.available ? " — still use local-worker: it runs on DeepSeek" : ""}`;
     const ds = deepseek?.available ? `available (paid) — tiers: ${line(deepseek.tiers)}` : "unavailable";
     return `\n\nLocal LLM probe: ${local}\nDeepSeek probe: ${ds}\n\n${rules}`;
   } catch {
