@@ -19,7 +19,7 @@ Use the cheapest tier that can do the job; go up one tier when a worker fails or
 - opus-worker: costly mistakes: design, specs, review, debugging and root-cause analysis, adversarial checks, synthesis.
 - local-worker: relay to the local Qwen3 Coder model (free, no tools, sees only the brief). Only for drafts, boilerplate, bulk rewrites or first-pass summaries that you or a worker will check anyway. Its output is always unverified; if the box is down, fall back to haiku-worker or sonnet-worker.
 
-These are examples, not limits. Pass the model on every worker, general-purpose and workflow-stage call, since an unset model falls back to a default you did not choose. Do not fork: a fork runs on your model with your whole history. Give one worker one bounded task, batch related lookups into one brief, and do not fan out small jobs.
+These are examples, not limits. Pass the model on every worker, general-purpose and workflow-stage call, since an unset model falls back to a default you did not choose. Do not fork: a fork runs on your model with your whole history. Give one worker one bounded task, and batch related small lookups into one brief. Independent tasks run in parallel (see Parallel work).
 
 ## Briefs and reports
 
@@ -27,7 +27,17 @@ A worker sees none of this conversation, so a brief states the goal, what is kno
 
 ## Skills and workflows
 
-When a skill's steps need looking at or changing files, hand those steps to a worker, name the skill, and keep the decisions. Use a workflow for fan-out or multi-phase work, a single dispatch for one bounded task.
+When a skill's steps need looking at or changing files, hand those steps to a worker, name the skill, and keep the decisions. Use parallel Agent calls for independent tasks; use a workflow only when the user asks for one.
+
+## Parallel work
+
+Planning: when you brief a worker to write a plan with several tasks, require for each task what it depends on, the files only it edits, and its wave. Shared interfaces, schemas and config go in the first wave. Tasks in one wave share no files and do not depend on each other. If an existing plan has no waves, have them derived before implementation.
+
+Execution: dispatch every ready independent task in one message, as several Agent calls running in the background. This is the user's instruction and overrides the subagent-driven-development rule against parallel implementers; keep that skill's review of each task.
+
+Isolation: workers editing the same repository at the same time each get their own git worktree and branch, created from the current integration commit. The brief gives the worktree path, the files the worker owns and permission to commit there. After each wave, one worker merges the branches into the integration branch and runs the full tests; the next wave starts only when they pass.
+
+Stay sequential when tasks share files, a migration, a lockfile, a port or a database, when one needs another's result, or when the cause of a bug is still unknown.
 
 ## Switching off
 
