@@ -23,17 +23,20 @@ try {
   }
 } catch {}
 
-// local mode: probe the local LLM box (2s cap); when up, append the local-routing directions and the
-// resolved tiers. Box down, script missing or LOCAL_LLM=off → "" (regular orchestrator mode).
+// local mode: probe the local LLM box and DeepSeek in parallel (2s cap each); when either answers,
+// append the routing directions, which one is available and its tiers. Neither available, script
+// missing or LOCAL_LLM=off → "" (regular orchestrator mode).
 function localMode(briefFile) {
   try {
     if (process.env.LOCAL_LLM === "off") return "";
     const probe = spawnSync("node", [join(homedir(), ".claude", "bin", "local-llm.mjs"), "--probe", "--timeout", "2"], { encoding: "utf8", timeout: 5000 });
     if (probe.status !== 0) return "";
-    const { tiers, url } = JSON.parse(probe.stdout);
+    const { up, tiers, url, deepseek } = JSON.parse(probe.stdout);
     const rules = readFileSync(join(briefFile, "..", "orchestrator-local.md"), "utf8");
-    const line = Object.entries(tiers).map(([t, m]) => `${t}=${m ?? "none"}`).join(", ");
-    return `\n\nLocal LLM probe: UP at ${url} — tiers: ${line}\n\n${rules}`;
+    const line = (o) => Object.entries(o).map(([t, m]) => `${t}=${m ?? "none"}`).join(", ");
+    const local = up ? `UP at ${url} — tiers: ${line(tiers)}` : `DOWN at ${url}`;
+    const ds = deepseek?.available ? `available (paid) — tiers: ${line(deepseek.tiers)}` : "unavailable";
+    return `\n\nLocal LLM probe: ${local}\nDeepSeek probe: ${ds}\n\n${rules}`;
   } catch {
     return "";
   }

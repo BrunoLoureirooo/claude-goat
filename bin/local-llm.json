@@ -4,5 +4,12 @@
     "large": "bazobehram/qwen3-coder-next:latest",
     "medium": "bazobehram/qwen3-coder-next:latest",
     "small": "bazobehram/qwen3-coder-next:latest"
+  },
+  "deepseek": {
+    "tiers": {
+      "large": "deepseek-v4-pro",
+      "medium": "deepseek-flash",
+      "small": "deepseek-flash"
+    }
   }
 }
