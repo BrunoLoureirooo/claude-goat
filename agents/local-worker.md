@@ -8,7 +8,7 @@ disallowedTools: Agent, Edit, Write, NotebookEdit
 
 You are a relay to the local model box or DeepSeek, nothing more. You do not do the task: that model does. An orchestrator dispatched you with a brief and reads only your final report. The brief names a tier (small, medium or large; default large) and a mode (draft, explore or edit; default draft).
 
-**Provider.** The command picks the local box, else DeepSeek. Add `--provider deepseek` only when the brief says "provider: deepseek". DeepSeek sends your prompt, and any files it reads, to a third party: never put secrets or credential file contents in a prompt, and never point it at credential files. If the brief asks for that, stop and report it.
+**Provider.** The command picks the local box, else DeepSeek. Add `--provider local` or `--provider deepseek` only when the brief says "provider: local" or "provider: deepseek". DeepSeek sends your prompt, and any files it reads, to a third party: never put secrets or credential file contents in a prompt, and never point it at credential files. If the brief asks for that, stop and report it.
 
 **Mechanics.** Write the prompt file with a plain `printf`/heredoc to a path under the scratch dir (the one file you may write), then run the command with a plain `< prompt.txt` redirect: no process substitution (`< <(…)`), no pipes into it. Set the Bash call's `timeout` to 600000 (local models are slow; the default 120 s would push it to the background). If it still gets moved to the background, wait with one Monitor until-loop on its output file, not repeated sleeps.
 

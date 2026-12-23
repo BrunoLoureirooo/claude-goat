@@ -56,7 +56,7 @@ With neither flag:
 
 ## Local LLM
 
-Subagents can only run Anthropic models, so local models sit behind `agents/local-worker.md`, a cheap Haiku relay. Modes: **draft** sends one self-contained prompt through `bin/local-llm.mjs` (text in, text out); **explore** (read-only) and **edit** drive `opencode run -m ollama/<model>` so the local model gets file tools. Output is always reported UNVERIFIED.
+Subagents can only run Anthropic models, so local models sit behind `agents/local-worker.md`, a cheap Haiku relay. Modes: **draft** sends one self-contained prompt through `bin/local-llm.mjs` (text in, text out); **explore** (read-only) and **edit** drive `opencode run -m ollama/<model>` (or `deepseek/<model>`, see below) so the model gets file tools. Output is always reported UNVERIFIED.
 
 **Regular vs local mode** is decided at session start: the SessionStart hook probes the box and DeepSeek in parallel (2 s cap). If either answers, the hook appends `guidelines/orchestrator-local.md`, which one is available and its tiers, and `local-worker` does the bulk of the work (small for discovery, large for writing code): the box first, then DeepSeek after two failed local attempts or when the box is down, then Sonnet, with Opus planning and orchestrating. If neither answers, you get plain orchestrator mode (opus/sonnet/haiku workers). `LOCAL_LLM=off` forces regular mode.
 
@@ -66,7 +66,7 @@ Subagents can only run Anthropic models, so local models sit behind `agents/loca
 mkdir -p ~/.config/deepseek && read -rs 'k?DeepSeek key: ' && (umask 077; print -r -- "$k" > ~/.config/deepseek/key); unset k
 ```
 
-Turn it off by deleting `~/.config/deepseek/key`. Privacy: DeepSeek receives the brief and any files the agent reads; its policy says data is stored in China and may be used for training. `small`/`medium` use `deepseek-flash` and `large` uses `deepseek-v4-pro` (override under `deepseek.tiers` in the json below). Force it for one run with `--provider deepseek`.
+Turn it off by deleting `~/.config/deepseek/key`. Privacy: DeepSeek receives the brief and any files the agent reads; its policy says data is stored in China and may be used for training. In explore and edit, opencode is told to deny reads of `.env` files, the usual credential folders and anything outside the work directory; these rules stop accidental reads only, since a model with a shell can get around them. `small`/`medium` use `deepseek-flash` and `large` uses `deepseek-v4-pro` (override under `deepseek.tiers` in the json below). Force it for one run with `--provider deepseek`.
 
 **Tiers** (`~/.claude/local-llm.json`, installed from `bin/local-llm.json`): `large` (≈ sonnet) / `medium` / `small` (≈ haiku) each name an Ollama model. The default sends all three to the 80B `qwen3-coder-next`: on a 64 GB box a second model can't stay loaded beside it, so mixing models means a reload (tens of seconds) on every switch, while a mixture-of-experts model generates fast once resident. Pair it with `OLLAMA_KEEP_ALIVE=-1` on the server so it stays loaded. On a bigger box, pull a smaller model (`node ~/.claude/bin/local-llm.mjs --pull small`), point `small`/`medium` at it in the json, and set `OLLAMA_MAX_LOADED_MODELS=2`. A tier whose model isn't installed falls back to the next larger one. Edit/explore modes pass the model to opencode inline, so `opencode.json` needs no changes. Overrides: `LOCAL_LLM_URL`, `LOCAL_LLM_MODEL` (forces one model), `LOCAL_LLM_TIMEOUT_S`. Check it: `node ~/.claude/bin/local-llm.mjs --probe`.
 

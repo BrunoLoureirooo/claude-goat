@@ -83,19 +83,6 @@ async function deepseek(t = 5) {
     return { ok: false, why: e.name === "TimeoutError" ? "DeepSeek balance check timed out" : "DeepSeek unreachable" };
   }
 }
-// opencode reports no HTTP status for a 429/5xx (it retries until the timeout), so after a failed
-// run ask DeepSeek directly with a one-token request
-async function dsError(key, model) {
-  try {
-    const res = await fetch(`${DS_URL}/chat/completions`, {
-      method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
-      body: JSON.stringify({ model, messages: [{ role: "user", content: "hi" }], max_tokens: 1, thinking: { type: "disabled" } }),
-      signal: AbortSignal.timeout(10000),
-    });
-    return [401, 402, 429].includes(res.status) || res.status >= 500 ? dsStatus(res.status) : "";
-  } catch { return ""; }
-}
 // local if up and able to serve the tier, else DeepSeek; exits when neither can
 async function choose(tier) {
   const want = val("--provider");
@@ -164,14 +151,20 @@ if (flag("--run")) {
   // the key goes in as opencode's {file:…} reference, so its value is never in our env or argv
   const options = paid ? { baseURL: DS_URL, apiKey: `{file:${DS_KEY_FILE}}` } : { baseURL: url };
   const inline = { provider: { [id]: { npm: "@ai-sdk/openai-compatible", name: paid ? "DeepSeek" : "Ollama (Tailnet)", options, models } } };
+  // stops accidental reads of credentials; a model with a shell can still get around it
+  const permission = { external_directory: "deny", read: { "*.env": "deny", "*.env.*": "deny", "*.env.example": "allow" }, bash: Object.fromEntries(["*/.config/deepseek*", "*/.ssh*", "*/.aws*", "*/.kube*", "*/.env*", "* .env*"].map((p) => [p, "deny"])) };
+  // the agent gets a shell, so it only inherits what that needs: no tokens or CLAUDE_* from this session
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(PATH|HOME|USER|LOGNAME|SHELL|TMPDIR|LANG|LC_\w+|TERM|XDG_\w+)$/.test(k)));
   const bin = existsSync(join(homedir(), ".opencode", "bin", "opencode")) ? join(homedir(), ".opencode", "bin", "opencode") : "opencode";
   const args = ["run", "-m", `${id}/${model}`, ...(mode === "explore" ? ["--agent", "plan"] : []), "--dir", dir, prompt];
   console.error(`local-llm: opencode ${mode} on ${provider}/${model} (tier ${tier}) in ${dir}`);
-  const r = spawnSync(bin, args, { cwd: dir, encoding: "utf8", input: "", timeout: timeoutS * 1000, maxBuffer: 64 << 20, env: { ...process.env, OPENCODE_CONFIG_CONTENT: JSON.stringify(inline) } });
+  const r = spawnSync(bin, args, { cwd: dir, encoding: "utf8", input: "", timeout: timeoutS * 1000, maxBuffer: 64 << 20, env: { ...env, OPENCODE_CONFIG_CONTENT: JSON.stringify({ ...inline, permission }) } });
   // the agent has a shell, so scrub the key from anything it echoes
   const scrub = (t) => (key ? (t || "").replaceAll(key, "[redacted]") : t || "");
   const failed = r.error || r.status !== 0;
-  const apiError = paid && failed ? await dsError(key, model) : "";
+  // opencode reports no HTTP status for a 429/5xx, so ask the free balance endpoint what it can see
+  const d = paid && failed ? await deepseek() : { ok: true };
+  const apiError = d.ok ? "" : d.why;
   process.stdout.write(`[model: ${model}] [mode: ${mode}] [provider: ${provider}]\n${scrub(r.stdout)}`);
   // DeepSeek's 401 message quotes part of the key, so stderr is dropped once the status explains it
   if (!apiError && r.stderr?.trim()) console.error(scrub(r.stderr.trim().split("\n").slice(-5).join("\n")));
@@ -181,7 +174,8 @@ if (flag("--run")) {
   }
   if (failed) {
     const why = apiError || (r.error ? `opencode failed to run: ${r.error.message}` : `opencode exited ${r.status}`);
-    fail(`${why}${mode === "edit" ? "; the edit may be partial, check the diff before retrying" : ""}`);
+    const running = r.error?.code === "ETIMEDOUT" ? " and its shell commands may still be running" : "";
+    fail(`${why}${mode === "edit" ? `; the edit may be partial${running}, check the diff before retrying` : ""}`);
   }
   process.exit(0);
 }

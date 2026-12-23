@@ -2,7 +2,7 @@
 
 The SessionStart probe reached the local box, DeepSeek or both, so `local-worker` does the bulk of the work. This section overrides the tier list above. You stay the Opus orchestrator: you plan, brief, dispatch, judge and report. The order is: local box (free), then the DeepSeek API while it has credit, then Claude workers as the reserve. The probe lines above this section say which are available and which model each tier uses.
 
-DeepSeek costs money and sends the brief, and any files it reads, to a third party. In any brief that may reach it, include no secrets and never point it at credential files.
+DeepSeek costs money and sends the brief, and any files it reads, to a third party. In any brief that may reach it, include no secrets and never point it at credential files. Write "provider: local" in a brief that must not leave the box.
 
 ## Default routing: local-worker first
 

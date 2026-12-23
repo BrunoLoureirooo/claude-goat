@@ -29,9 +29,10 @@ try {
 function localMode(briefFile) {
   try {
     if (process.env.LOCAL_LLM === "off") return "";
-    const probe = spawnSync("node", [join(homedir(), ".claude", "bin", "local-llm.mjs"), "--probe", "--timeout", "2"], { encoding: "utf8", timeout: 5000 });
-    if (probe.status !== 0) return "";
+    const probe = spawnSync("node", [join(homedir(), ".claude", "bin", "local-llm.mjs"), "--probe", "--timeout", "2"], { encoding: "utf8", timeout: 3000 });
+    // judge by the output, not the exit status: a hung DNS lookup can keep the probe from exiting after it has answered
     const { up, tiers, url, deepseek } = JSON.parse(probe.stdout);
+    if (!up && !deepseek?.available) return "";
     const rules = readFileSync(join(briefFile, "..", "orchestrator-local.md"), "utf8");
     const line = (o) => Object.entries(o).map(([t, m]) => `${t}=${m ?? "none"}`).join(", ");
     const local = up ? `UP at ${url} — tiers: ${line(tiers)}` : `DOWN at ${url}`;
