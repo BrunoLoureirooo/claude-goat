@@ -56,7 +56,7 @@ With neither flag:
 
 ## Local LLM
 
-Subagents can only run Anthropic models, so local models sit behind `agents/local-worker.md`, a cheap Haiku relay. Modes: **draft** sends one self-contained prompt through `bin/local-llm.mjs` (text in, text out); **explore** (read-only) and **edit** drive `opencode run -m ollama/<model>` (or `deepseek/<model>`, see below) so the model gets file tools. **web** gives it opencode's `websearch` (queries go to [Exa](https://exa.ai), no key) and `webfetch` only, in an empty temp directory with every other tool denied; `webfetch` can still reach localhost and your LAN, so treat answers as untrusted. Output is always reported UNVERIFIED.
+Subagents can only run Anthropic models, so local models sit behind `agents/local-worker.md`, a cheap Haiku relay. Modes: **draft** sends one self-contained prompt through `bin/local-llm.mjs` (text in, text out); **explore** (read-only) and **edit** drive `opencode run -m ollama/<model>` (or `deepseek/<model>`, see below) so the model gets file tools. **web** gives it opencode's `websearch` (queries go to [Exa](https://exa.ai), no key) and `webfetch` only, in an empty temp directory with every other tool denied. Its traffic goes through a small proxy inside the relay that refuses private addresses (localhost, your LAN, Tailscale), so IPv6-only sites fail; when the model is on your box, the box's own host:port stays reachable. Pages are untrusted, so treat answers that way too. Output is always reported UNVERIFIED.
 
 **Regular vs local mode** is decided at session start: the SessionStart hook probes the box and DeepSeek in parallel (2 s cap). If either answers, the hook appends `guidelines/orchestrator-local.md`, which one is available and its tiers, and `local-worker` does the bulk of the work (small for discovery and web research, large for writing code; a Claude worker then reviews, commits and opens the PR): the box first, then DeepSeek after two failed local attempts or when the box is down, then Sonnet, with Opus planning and orchestrating. If neither answers, you get plain orchestrator mode (opus/sonnet/haiku workers). `LOCAL_LLM=off` forces regular mode.
 
@@ -145,7 +145,7 @@ mkdir -p ~/.claude/skills ~/.claude/agents ~/.claude/guidelines ~/.claude/hooks 
 mkdir "$HOME\.claude\skills","$HOME\.claude\agents","$HOME\.claude\guidelines","$HOME\.claude\hooks" -Force; cp -r skills\* "$HOME\.claude\skills\"; cp agents\*.md "$HOME\.claude\agents\"; cp guidelines\orchestrator.md "$HOME\.claude\guidelines\"; cp hooks\orchestrator-brief.mjs,hooks\local-first-gate.mjs "$HOME\.claude\hooks\"; cp global\CLAUDE.md "$HOME\.claude\CLAUDE.md"
 ```
 
-The copies overwrite what is there, and they don't edit `settings.json`: the orchestrator only switches on once `settings.json` has `"agent": "orchestrator"` and a `SessionStart` hook running `node <home>/.claude/hooks/orchestrator-brief.mjs` (copy only `agents/*-worker.md` if you want the workers alone).
+The copies overwrite what is there, and they don't edit `settings.json`: the orchestrator only switches on once `settings.json` has `"agent": "orchestrator"` and a `SessionStart` hook running `node <home>/.claude/hooks/orchestrator-brief.mjs`; the local-first gate also needs its own `PreToolUse` entry with matcher `"Agent"` running `node <home>/.claude/hooks/local-first-gate.mjs` (copy only `agents/*-worker.md` if you want the workers alone).
 
 ## Layout
 

@@ -17,7 +17,7 @@ try {
   const headless = (env.CLAUDE_CODE_ENTRYPOINT || "").startsWith("sdk") && env.ORCHESTRATOR_BRIEF_FORCE !== "1";
   const off = headless || env.ORCHESTRATOR_BRIEF === "off" || env.LOCAL_LLM === "off";
   // agent_id marks a call made inside a subagent
-  if (!off && !hook.agent_id && GATED.includes(type) && !REASON.test(prompt) && /^[\w-]+$/.test(hook.session_id)) {
+  if (!off && !hook.agent_id && GATED.includes(type) && !REASON.test(prompt) && typeof hook.session_id === "string" && /^[\w-]+$/.test(hook.session_id)) {
     const dir = env.ORCHESTRATOR_STATE_DIR || join(homedir(), ".claude", "orchestrator", "llm-state");
     if (JSON.parse(readFileSync(join(dir, `${hook.session_id}.json`), "utf8")).available === true) {
       const permissionDecisionReason = `local-worker is available: send this to it, with a tier (small|medium|large) and a mode (explore|edit|draft|web). If one of these is true, resend with that line in the prompt instead: "why-claude: ssh|secrets|private|judgment|git|failed-local". If local-worker was denied or failed on this task, the reason is failed-local.`;

@@ -51,7 +51,7 @@ function localMode(briefFile) {
 // one file per session so two sessions can't confuse each other; files older than a week are dropped
 function saveState() {
   try {
-    if (!/^[\w-]+$/.test(session)) return;
+    if (typeof session !== "string" || !/^[\w-]+$/.test(session)) return;
     const dir = process.env.ORCHESTRATOR_STATE_DIR || join(homedir(), ".claude", "orchestrator", "llm-state");
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, `${session}.json`), JSON.stringify({ available: offered }));
