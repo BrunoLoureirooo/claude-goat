@@ -56,9 +56,9 @@ With neither flag:
 
 ## Local LLM
 
-Subagents can only run Anthropic models, so local models sit behind `agents/local-worker.md`, a cheap Haiku relay. Modes: **draft** sends one self-contained prompt through `bin/local-llm.mjs` (text in, text out); **explore** (read-only) and **edit** drive `opencode run -m ollama/<model>` (or `deepseek/<model>`, see below) so the model gets file tools. Output is always reported UNVERIFIED.
+Subagents can only run Anthropic models, so local models sit behind `agents/local-worker.md`, a cheap Haiku relay. Modes: **draft** sends one self-contained prompt through `bin/local-llm.mjs` (text in, text out); **explore** (read-only) and **edit** drive `opencode run -m ollama/<model>` (or `deepseek/<model>`, see below) so the model gets file tools. **web** gives it opencode's `websearch` (queries go to [Exa](https://exa.ai), no key) and `webfetch` only, in an empty temp directory with every other tool denied; `webfetch` can still reach localhost and your LAN, so treat answers as untrusted. Output is always reported UNVERIFIED.
 
-**Regular vs local mode** is decided at session start: the SessionStart hook probes the box and DeepSeek in parallel (2 s cap). If either answers, the hook appends `guidelines/orchestrator-local.md`, which one is available and its tiers, and `local-worker` does the bulk of the work (small for discovery, large for writing code): the box first, then DeepSeek after two failed local attempts or when the box is down, then Sonnet, with Opus planning and orchestrating. If neither answers, you get plain orchestrator mode (opus/sonnet/haiku workers). `LOCAL_LLM=off` forces regular mode.
+**Regular vs local mode** is decided at session start: the SessionStart hook probes the box and DeepSeek in parallel (2 s cap). If either answers, the hook appends `guidelines/orchestrator-local.md`, which one is available and its tiers, and `local-worker` does the bulk of the work (small for discovery and web research, large for writing code; a Claude worker then reviews, commits and opens the PR): the box first, then DeepSeek after two failed local attempts or when the box is down, then Sonnet, with Opus planning and orchestrating. If neither answers, you get plain orchestrator mode (opus/sonnet/haiku workers). `LOCAL_LLM=off` forces regular mode.
 
 **DeepSeek fallback** (optional, paid): create a key at <https://platform.deepseek.com/api_keys> and save it with (zsh):
 
@@ -74,10 +74,11 @@ Turn it off by deleting `~/.config/deepseek/key`. Privacy: DeepSeek receives the
 
 After the install (if `agent` wasn't already set), every interactive session runs as the `orchestrator` agent: the main thread plans, writes briefs, dispatches `haiku-worker`, `sonnet-worker` or `opus-worker` (cheapest tier that can do the job) and judges their reports, instead of reading and editing project files itself. The agent file has an empty body, so Claude Code's default system prompt stays; the directions it follows live in `~/.claude/guidelines/orchestrator.md` and reach the session through `hooks/orchestrator-brief.mjs` on startup, resume, `/clear` and compaction. Headless sessions (`claude -p`, the SDK) don't get them unless `ORCHESTRATOR_BRIEF_FORCE=1`. The hook is added only when `agent` is absent or already `"orchestrator"`; if it is set to anything else the installer prints a note and leaves the hook out, so the directions never reach sessions running as your own agent. The two env keys make subagents that name no model run on Sonnet rather than the main model, and turn off forks (which copy the main model and the whole conversation).
 
-- **Off switch:** `ORCHESTRATOR_BRIEF=off` in the environment skips the directions.
+- **Local-first gate:** while `local-worker` is available, `hooks/local-first-gate.mjs` (`PreToolUse`, matcher `Agent`) denies the main thread's Claude-worker dispatches that carry no `why-claude: <reason>` line (`ssh`, `secrets`, `private`, `judgment`, `git`, `failed-local`). It reads what the SessionStart hook saved for the session, makes no network calls and allows on any error.
+- **Off switch:** `ORCHESTRATOR_BRIEF=off` in the environment skips the directions and the gate.
 - **One plain session:** `ORCHESTRATOR_BRIEF=off claude --agent claude` (PowerShell: `$env:ORCHESTRATOR_BRIEF="off"; claude --agent claude`, which lasts for that shell).
 - **Workers only:** `node install.mjs --no-orchestrator` installs the three workers and leaves the orchestrator agent, directions, hook and settings keys out.
-- **Undo:** delete `agent` and the `orchestrator-brief.mjs` `SessionStart` entry from `~/.claude/settings.json`; remove `env.CLAUDE_CODE_FORK_SUBAGENT` too if you want the old subagent defaults back.
+- **Undo:** delete `agent`, the `orchestrator-brief.mjs` `SessionStart` entry and the `local-first-gate.mjs` `PreToolUse` entry from `~/.claude/settings.json`; remove `env.CLAUDE_CODE_FORK_SUBAGENT` too if you want the old subagent defaults back.
 
 Behaviour this relies on, as observed on one Claude Code version: [docs/claude-code-notes.md](docs/claude-code-notes.md).
 
@@ -135,13 +136,13 @@ An install is just "put the folder in the right place" — if you'd rather not r
 **macOS / Linux:**
 
 ```bash
-mkdir -p ~/.claude/skills ~/.claude/agents ~/.claude/guidelines ~/.claude/hooks && cp -r skills/* ~/.claude/skills/ && cp agents/*.md ~/.claude/agents/ && cp guidelines/orchestrator.md ~/.claude/guidelines/ && cp hooks/orchestrator-brief.mjs ~/.claude/hooks/ && cp global/CLAUDE.md ~/.claude/CLAUDE.md
+mkdir -p ~/.claude/skills ~/.claude/agents ~/.claude/guidelines ~/.claude/hooks && cp -r skills/* ~/.claude/skills/ && cp agents/*.md ~/.claude/agents/ && cp guidelines/orchestrator.md ~/.claude/guidelines/ && cp hooks/orchestrator-brief.mjs hooks/local-first-gate.mjs ~/.claude/hooks/ && cp global/CLAUDE.md ~/.claude/CLAUDE.md
 ```
 
 **Windows PowerShell:**
 
 ```powershell
-mkdir "$HOME\.claude\skills","$HOME\.claude\agents","$HOME\.claude\guidelines","$HOME\.claude\hooks" -Force; cp -r skills\* "$HOME\.claude\skills\"; cp agents\*.md "$HOME\.claude\agents\"; cp guidelines\orchestrator.md "$HOME\.claude\guidelines\"; cp hooks\orchestrator-brief.mjs "$HOME\.claude\hooks\"; cp global\CLAUDE.md "$HOME\.claude\CLAUDE.md"
+mkdir "$HOME\.claude\skills","$HOME\.claude\agents","$HOME\.claude\guidelines","$HOME\.claude\hooks" -Force; cp -r skills\* "$HOME\.claude\skills\"; cp agents\*.md "$HOME\.claude\agents\"; cp guidelines\orchestrator.md "$HOME\.claude\guidelines\"; cp hooks\orchestrator-brief.mjs,hooks\local-first-gate.mjs "$HOME\.claude\hooks\"; cp global\CLAUDE.md "$HOME\.claude\CLAUDE.md"
 ```
 
 The copies overwrite what is there, and they don't edit `settings.json`: the orchestrator only switches on once `settings.json` has `"agent": "orchestrator"` and a `SessionStart` hook running `node <home>/.claude/hooks/orchestrator-brief.mjs` (copy only `agents/*-worker.md` if you want the workers alone).
@@ -167,7 +168,8 @@ claude-goat/
 ├── guidelines/
 │   └── orchestrator.md      # the orchestrator's directions → ~/.claude/guidelines/
 ├── hooks/
-│   └── orchestrator-brief.mjs # SessionStart hook that injects those directions
+│   ├── orchestrator-brief.mjs # SessionStart hook that injects those directions
+│   └── local-first-gate.mjs   # PreToolUse hook that keeps repo and web work on local-worker
 ├── docs/
 │   └── claude-code-notes.md # Claude Code behaviour observed while building the above
 └── skills/
