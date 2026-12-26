@@ -81,6 +81,7 @@ const ORCHESTRATOR_FILES = [
   ["agents/orchestrator.md", join("agents", "orchestrator.md")],
   ["guidelines/orchestrator.md", join("guidelines", "orchestrator.md")],
   ["hooks/orchestrator-brief.mjs", join("hooks", "orchestrator-brief.mjs")],
+  ["hooks/local-first-gate.mjs", join("hooks", "local-first-gate.mjs")],
   ["guidelines/orchestrator-local.md", join("guidelines", "orchestrator-local.md")],
 ];
 // the local-LLM relay script that agents/local-worker.md calls — installed always
@@ -91,9 +92,9 @@ const LOCAL_FILES = [
 const briefHook = join(claudeDir, "hooks", "orchestrator-brief.mjs");
 // forward slashes + double quotes work in cmd, PowerShell and Git Bash alike; POSIX gets single
 // quotes so a $ or ` in the home path is never expanded
-const BRIEF_COMMAND = winShell
-  ? `node "${briefHook.split(sep).join("/")}"`
-  : `node '${briefHook.replace(/'/g, "'\\''")}'`;
+const hookCommand = (file) => (winShell ? `node "${file.split(sep).join("/")}"` : `node '${file.replace(/'/g, "'\\''")}'`);
+const BRIEF_COMMAND = hookCommand(briefHook);
+const GATE_COMMAND = hookCommand(join(claudeDir, "hooks", "local-first-gate.mjs"));
 
 // packed mode: a flat { "skills/x/SKILL.md": "content", ... } map instead of the repo on disk
 let files = null;
@@ -302,15 +303,17 @@ function mergeOrchestratorSettings(settings) {
     notes.push("⚠ settings.json hooks isn't an object — orchestrator hook not added, add it manually");
     return notes;
   }
-  settings.hooks.SessionStart ??= [];
-  const entries = settings.hooks.SessionStart;
-  if (!Array.isArray(entries)) {
-    notes.push("⚠ settings.json hooks.SessionStart isn't a list — orchestrator hook not added, add it manually");
-  } else if (entries.some((e) => e?.hooks?.some?.((h) => h?.command === BRIEF_COMMAND))) {
-    notes.push("⚠ settings.json SessionStart orchestrator hook already present — skipped");
-  } else {
-    entries.push({ matcher: "startup|resume|clear|compact", hooks: [{ type: "command", command: BRIEF_COMMAND }] });
-    notes.push(`✓ settings.json → SessionStart hook: ${BRIEF_COMMAND}`);
+  for (const [event, matcher, command] of [["SessionStart", "startup|resume|clear|compact", BRIEF_COMMAND], ["PreToolUse", "Agent", GATE_COMMAND]]) {
+    settings.hooks[event] ??= [];
+    const entries = settings.hooks[event];
+    if (!Array.isArray(entries)) {
+      notes.push(`⚠ settings.json hooks.${event} isn't a list — orchestrator hook not added, add it manually`);
+    } else if (entries.some((e) => e?.hooks?.some?.((h) => h?.command === command))) {
+      notes.push(`⚠ settings.json ${event} orchestrator hook already present — skipped`);
+    } else {
+      entries.push({ matcher, hooks: [{ type: "command", command }] });
+      notes.push(`✓ settings.json → ${event} hook: ${command}`);
+    }
   }
   return notes;
 }
