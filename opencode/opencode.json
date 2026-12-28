@@ -1,0 +1,14 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "provider": {
+    "deepseek": {
+      "options": {
+        "apiKey": "{file:~/.config/deepseek/key}"
+      },
+      "models": {
+        "deepseek-flash": {},
+        "deepseek-v4-pro": {}
+      }
+    }
+  }
+}

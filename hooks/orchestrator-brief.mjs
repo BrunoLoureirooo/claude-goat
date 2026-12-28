@@ -1,7 +1,7 @@
 // SessionStart hook: hands the orchestrator directions to main sessions as additional context.
 // ORCHESTRATOR_BRIEF=off skips it; ORCHESTRATOR_BRIEF_FORCE=1 also runs it in headless (sdk)
 // sessions; ORCHESTRATOR_BRIEF_FILE overrides the directions path. It also records, per session,
-// whether local-worker was offered, for local-first-gate.mjs (ORCHESTRATOR_STATE_DIR overrides
+// whether the worker command was offered, for worker-gate.mjs (ORCHESTRATOR_STATE_DIR overrides
 // where). Any error → silent exit 0.
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, statSync, unlinkSync } from "node:fs";
 import { spawnSync } from "node:child_process";
@@ -21,28 +21,30 @@ try {
     const file = env.ORCHESTRATOR_BRIEF_FILE || join(homedir(), ".claude", "guidelines", "orchestrator.md");
     const text = readFileSync(file, "utf8");
     if (text.trim()) {
-      process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: text + localMode(file) } }) + "\n");
+      const probe = probeWorker();
+      offered = Boolean(probe);
+      process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: variant(text, offered) + probe } }) + "\n");
       saveState();
     }
   }
 } catch {}
 
-// local mode: probe the local LLM box and DeepSeek in parallel (2s cap each); when either answers,
-// append the routing directions, which one is available and its tiers. Neither available, script
-// missing or LOCAL_LLM=off → "" (regular orchestrator mode).
-function localMode(briefFile) {
+// keeps the `<!-- if-worker -->` or the `<!-- else -->` part of each block, up to `<!-- end -->`
+function variant(text, on) {
+  return text.replace(/<!-- if-worker -->\n([\s\S]*?)(?:<!-- else -->\n([\s\S]*?))?<!-- end -->\n/g, (_, yes, no = "") => (on ? yes : no));
+}
+
+// asks worker.mjs which providers are up (2s cap each): DeepSeek or the local box → a line saying so;
+// neither, script missing or LOCAL_LLM=off → "" (Claude agents only)
+function probeWorker() {
   try {
     if (process.env.LOCAL_LLM === "off") return "";
-    const probe = spawnSync("node", [join(homedir(), ".claude", "bin", "local-llm.mjs"), "--probe", "--timeout", "2"], { encoding: "utf8", timeout: 3000 });
+    const probe = spawnSync("node", [join(homedir(), ".claude", "bin", "worker.mjs"), "--probe", "--timeout", "2"], { encoding: "utf8", timeout: 3000 });
     // judge by the output, not the exit status: a hung DNS lookup can keep the probe from exiting after it has answered
-    const { up, tiers, url, deepseek } = JSON.parse(probe.stdout);
+    const { up, url, deepseek } = JSON.parse(probe.stdout);
     if (!up && !deepseek?.available) return "";
-    const rules = readFileSync(join(briefFile, "..", "orchestrator-local.md"), "utf8");
-    const line = (o) => Object.entries(o).map(([t, m]) => `${t}=${m ?? "none"}`).join(", ");
-    const local = up ? `UP at ${url} — tiers: ${line(tiers)}` : `DOWN at ${url}${deepseek?.available ? " — still use local-worker: it runs on DeepSeek" : ""}`;
-    const ds = deepseek?.available ? `available (paid) — tiers: ${line(deepseek.tiers)}` : "unavailable";
-    offered = true;
-    return `\n\nLocal LLM probe: ${local}\nDeepSeek probe: ${ds}\n\n${rules}`;
+    const ds = deepseek?.available ? `available (fast=${deepseek.tiers.fast}, standard=${deepseek.tiers.standard})` : "unavailable";
+    return `\nWorker probe: DeepSeek ${ds}; local box ${up ? "UP" : "DOWN"} at ${url}.\n`;
   } catch {
     return "";
   }

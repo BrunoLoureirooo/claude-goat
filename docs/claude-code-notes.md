@@ -22,3 +22,10 @@ Behaviour observed while building the worker agents and the orchestrator mode. E
 ## CLI
 
 - **`claude mcp get <server>` prints the server's headers, `Authorization` included, in clear.** Keep it out of logs, screen shares and transcripts. (2.1.322)
+
+## Ultracode and workflows
+
+- **Ultracode is a session setting, not an effort level** (`/effort ultracode`, `--effort ultracode`, the `ultracode` settings key; the word in a typed prompt asks for one workflow). The model is told in a system notice ("Ultracode is on: … Use the Workflow tool on every substantive task"). Hook input only carries `effort.level` (`xhigh` here), so a hook can't tell. (2.1.358, <https://code.claude.com/docs/en/workflows>)
+- **On a Pro plan the Workflow tool is off until enabled** (`/config`, or `enableWorkflows: true`), and `--effort ultracode` then does not bring it. (2.1.358)
+- **Agents a workflow script starts do not go through `PreToolUse` `Agent`.** `PreToolUse` fires once for `Workflow`, with the script in `tool_input`; each agent fires `SubagentStart` (which can't block), and its own tool calls carry `agent_id` and `agent_type` (`workflow-subagent` when the call named none). (2.1.358)
+- **A workflow script has no shell or filesystem**: only its agents run commands. (2.1.358, same page)

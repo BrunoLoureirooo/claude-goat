@@ -1,6 +1,6 @@
 // install.mjs — two independent jobs, runnable separately or together:
 //   install → global CLAUDE.md, skills, agents, orchestrator directions + hook, plugins, MCPs,
-//             settings.json patch → ~/.claude
+//             settings.json patch → ~/.claude; the DeepSeek provider → opencode.json
 //   init    → scaffolds CLAUDE.md + docs/ in the CURRENT directory, then launches Claude
 //             Code to interview you and fill them in
 //
@@ -15,7 +15,8 @@
 //   - packed, non-interactive (piped/scripted)       → both
 //
 // Anything that already exists — a skill folder, an agent, the directions, the hook, a scaffold
-// file — is skipped, never overwritten. Exceptions: the global CLAUDE.md, which is backed up then
+// file — is skipped, never overwritten. Exceptions: an install from before the fast/standard/deep
+// tiers, whose retired files are backed up and removed and whose orchestrator files are replaced; the global CLAUDE.md, which is backed up then
 // refreshed, and settings.json, which is edited in place (only SETTINGS_PATCH keys and ENV_PATCH
 // env vars are asserted; the orchestrator keys are only filled in when absent and its SessionStart
 // hook entry only appended once — everything else the user has in there is left alone).
@@ -25,7 +26,7 @@
 import { homedir } from "node:os";
 import { join, dirname, sep, delimiter } from "node:path";
 import { fileURLToPath } from "node:url";
-import { cp, mkdir, readdir, access, copyFile, readFile, writeFile, chmod } from "node:fs/promises";
+import { cp, mkdir, readdir, access, copyFile, readFile, writeFile, chmod, unlink } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
 import { createInterface as _createInterface } from "node:readline";
 
@@ -81,20 +82,32 @@ const ORCHESTRATOR_FILES = [
   ["agents/orchestrator.md", join("agents", "orchestrator.md")],
   ["guidelines/orchestrator.md", join("guidelines", "orchestrator.md")],
   ["hooks/orchestrator-brief.mjs", join("hooks", "orchestrator-brief.mjs")],
-  ["hooks/local-first-gate.mjs", join("hooks", "local-first-gate.mjs")],
-  ["guidelines/orchestrator-local.md", join("guidelines", "orchestrator-local.md")],
+  ["hooks/worker-gate.mjs", join("hooks", "worker-gate.mjs")],
 ];
-// the local-LLM relay script that agents/local-worker.md calls — installed always
-const LOCAL_FILES = [
-  ["bin/local-llm.mjs", join("bin", "local-llm.mjs")],
-  ["bin/local-llm.json", "local-llm.json"], // tier → model map; edit to match what's pulled on the box
+// the script that runs fast and standard work on DeepSeek or the local box — installed always
+const WORKER_FILES = [
+  ["bin/worker.mjs", join("bin", "worker.mjs")],
+  ["bin/worker.json", "worker.json"], // tier → model map; edit to match what's pulled on the box
+];
+// files earlier versions of this installer placed, with a string only that file of ours contains:
+// a file of the same name without it is the user's own and is left alone
+const RETIRED = [
+  [join("agents", "haiku-worker.md"), "An orchestrator dispatched you with a brief"],
+  [join("agents", "sonnet-worker.md"), "An orchestrator dispatched you with a brief"],
+  [join("agents", "opus-worker.md"), "An orchestrator dispatched you with a brief"],
+  [join("agents", "local-worker.md"), "You are a relay to the local model box"],
+  [join("bin", "local-llm.mjs"), "// local-llm.mjs"],
+  ["local-llm.json", '"tiers"'],
+  [join("guidelines", "orchestrator-local.md"), "## Local mode"],
+  [join("hooks", "local-first-gate.mjs"), "orchestrator-brief.mjs recorded"],
 ];
 const briefHook = join(claudeDir, "hooks", "orchestrator-brief.mjs");
 // forward slashes + double quotes work in cmd, PowerShell and Git Bash alike; POSIX gets single
 // quotes so a $ or ` in the home path is never expanded
 const hookCommand = (file) => (winShell ? `node "${file.split(sep).join("/")}"` : `node '${file.replace(/'/g, "'\\''")}'`);
 const BRIEF_COMMAND = hookCommand(briefHook);
-const GATE_COMMAND = hookCommand(join(claudeDir, "hooks", "local-first-gate.mjs"));
+const GATE_COMMAND = hookCommand(join(claudeDir, "hooks", "worker-gate.mjs"));
+const OLD_GATE_COMMAND = hookCommand(join(claudeDir, "hooks", "local-first-gate.mjs"));
 
 // packed mode: a flat { "skills/x/SKILL.md": "content", ... } map instead of the repo on disk
 let files = null;
@@ -128,9 +141,68 @@ async function sourceFiles(dir) {
   return entries.filter((d) => d.isFile()).map((d) => d.name);
 }
 
-async function installFile(src, rel) {
+// a copy of dest under ~/.claude/backups, one folder per run
+const backupDir = join(claudeDir, "backups", `claude-goat-${new Date().toISOString().replace(/[:.]/g, "-")}`);
+async function backUp(dest, rel) {
+  await mkdir(dirname(join(backupDir, rel)), { recursive: true });
+  await copyFile(dest, join(backupDir, rel));
+}
+
+async function findRetired() {
+  const found = [];
+  for (const [rel, mark] of RETIRED) {
+    const text = await readFile(join(claudeDir, rel), "utf8").catch(() => "");
+    if (text.includes(mark)) found.push(rel);
+  }
+  return found;
+}
+
+// the user's url and models carry over from local-llm.json (small → fast, large → standard)
+async function migrateConfig() {
+  const dest = join(claudeDir, "worker.json");
+  if (await exists(dest)) return;
+  try {
+    const old = JSON.parse(await readFile(join(claudeDir, "local-llm.json"), "utf8"));
+    const next = JSON.parse(await readSource("bin/worker.json"));
+    const pick = (from, to) => ({ fast: from?.small ?? to.fast, standard: from?.large ?? to.standard });
+    await writeFile(dest, JSON.stringify({ url: old.url ?? next.url, tiers: pick(old.tiers, next.tiers), deepseek: pick(old.deepseek?.tiers, next.deepseek) }, null, 2) + "\n");
+    console.log("✓ worker.json (carried over from local-llm.json)");
+  } catch {}
+}
+
+// adds the DeepSeek provider to opencode's global config; an existing provider.deepseek is left alone
+async function mergeOpencode() {
+  const config = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "opencode", "opencode.json");
+  // opencode refuses its whole config when a {file:…} reference points nowhere
+  if (!(await exists(join(homedir(), ".config", "deepseek", "key")))) {
+    console.log("⚠ no ~/.config/deepseek/key — opencode.json left alone (save the key, then re-run)");
+    return;
+  }
+  const fragment = JSON.parse(await readSource("opencode/opencode.json"));
+  let current = {};
+  const present = await exists(config);
+  if (present) {
+    try { current = JSON.parse(await readFile(config, "utf8")); } catch {
+      console.log(`⚠ ${config} isn't plain JSON — left untouched, add provider.deepseek by hand`);
+      return;
+    }
+  }
+  if (current.provider?.deepseek) {
+    console.log("⚠ opencode.json already has a deepseek provider — skipped");
+    return;
+  }
+  if (present) await backUp(config, "opencode.json");
+  await mkdir(dirname(config), { recursive: true });
+  const next = { $schema: fragment.$schema, ...current, provider: { ...current.provider, ...fragment.provider } };
+  await writeFile(config, JSON.stringify(next, null, 2) + "\n");
+  console.log(`✓ opencode.json → provider.deepseek (${config})`);
+}
+
+async function installFile(src, rel, replace = false) {
   const dest = join(claudeDir, rel);
-  if (await exists(dest)) {
+  if (replace && (await exists(dest))) {
+    if ((await readFile(dest, "utf8")) !== (await readSource(src))) await backUp(dest, rel);
+  } else if (await exists(dest)) {
     console.log(`⚠ ${rel} already installed — skipped`);
     return;
   }
@@ -190,7 +262,13 @@ async function runInstall() {
   await writeFile(targetMd, await readSource("global/CLAUDE.md"));
   console.log(`✓ global CLAUDE.md → ${targetMd}`);
 
+  // with --no-orchestrator the old directions stay, so what they refer to has to stay too
+  const found = await findRetired();
+  const retired = noOrchestrator ? [] : found;
+  if (noOrchestrator && found.length) console.log("⚠ an older install is here — run without --no-orchestrator to replace it");
+
   const settingsPath = join(claudeDir, "settings.json");
+  if (retired.length && (await exists(settingsPath))) await backUp(settingsPath, "settings.json");
   let settings = {};
   let settingsReadable = true;
   if (await exists(settingsPath)) {
@@ -205,6 +283,7 @@ async function runInstall() {
     const modelSettings = { ...(settings.modelSettings ?? {}) };
     for (const id of MODEL_IDS) modelSettings[id] = { ...(modelSettings[id] ?? {}), ...MODEL_SETTINGS_PATCH };
     settings = { ...settings, ...SETTINGS_PATCH, modelSettings, env: { ...(settings.env ?? {}), ...ENV_PATCH } };
+    if (retired.length) dropHook(settings, "PreToolUse", OLD_GATE_COMMAND);
     const orchestratorNotes = noOrchestrator ? [] : mergeOrchestratorSettings(settings);
     await writeFile(settingsPath, JSON.stringify(settings, null, 2) + "\n");
     console.log(`✓ settings.json → model: ${SETTINGS_PATCH.model}, effortLevel: ${SETTINGS_PATCH.effortLevel}, autoCompactWindow: ${MODEL_SETTINGS_PATCH.autoCompactWindow} (all models), env.CLAUDE_CODE_SUBAGENT_MODEL=${ENV_PATCH.CLAUDE_CODE_SUBAGENT_MODEL}`);
@@ -221,14 +300,24 @@ async function runInstall() {
     console.log(`✓ skill ${name}`);
   }
 
+  if (retired.length) await migrateConfig();
   for (const name of await sourceFiles("agents")) {
     if (name === "orchestrator.md") continue; // part of ORCHESTRATOR_FILES
     await installFile(`agents/${name}`, join("agents", name));
   }
-  for (const [src, rel] of LOCAL_FILES) await installFile(src, rel);
+  for (const [src, rel] of WORKER_FILES) await installFile(src, rel);
   if (!noOrchestrator) {
-    for (const [src, rel] of ORCHESTRATOR_FILES) await installFile(src, rel);
+    for (const [src, rel] of ORCHESTRATOR_FILES) await installFile(src, rel, retired.length > 0);
   }
+  for (const rel of retired) {
+    // the old gate stays if settings.json couldn't be edited and may still call it
+    if (!settingsReadable && rel.endsWith("local-first-gate.mjs")) continue;
+    await backUp(join(claudeDir, rel), rel);
+    await unlink(join(claudeDir, rel));
+    console.log(`✓ removed ${rel}`);
+  }
+  if (retired.length) console.log(`→ replaced files are backed up in ${backupDir}`);
+  await mergeOpencode();
 
   if (!noRipgrep) ensureRipgrep();
 
@@ -274,6 +363,17 @@ async function runInstall() {
   }
 }
 
+// removes one hook command from settings (mutated in place), and its entry once that holds nothing else
+function dropHook(settings, event, command) {
+  const entries = settings.hooks?.[event];
+  if (!Array.isArray(entries)) return;
+  settings.hooks[event] = entries.flatMap((e) => {
+    if (!e?.hooks?.some?.((h) => h?.command === command)) return [e];
+    const hooks = e.hooks.filter((h) => h?.command !== command);
+    return hooks.length ? [{ ...e, hooks }] : [];
+  });
+}
+
 // fills the orchestrator keys into settings (mutated in place) only where the user has none;
 // returns one report line per key
 function mergeOrchestratorSettings(settings) {
@@ -303,7 +403,7 @@ function mergeOrchestratorSettings(settings) {
     notes.push("⚠ settings.json hooks isn't an object — orchestrator hook not added, add it manually");
     return notes;
   }
-  for (const [event, matcher, command] of [["SessionStart", "startup|resume|clear|compact", BRIEF_COMMAND], ["PreToolUse", "Agent", GATE_COMMAND]]) {
+  for (const [event, matcher, command] of [["SessionStart", "startup|resume|clear|compact", BRIEF_COMMAND], ["PreToolUse", "Agent|Workflow", GATE_COMMAND]]) {
     settings.hooks[event] ??= [];
     const entries = settings.hooks[event];
     if (!Array.isArray(entries)) {

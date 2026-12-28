@@ -1,5 +1,5 @@
 // build.mjs — pack install.mjs + every payload file (global/, skills/, templates/, agents/,
-// guidelines/, hooks/) into dist/claude-goat.mjs: one self-contained portable file. Drop it
+// guidelines/, hooks/, bin/, opencode/) into dist/claude-goat.mjs: one self-contained portable file. Drop it
 // anywhere and run `node claude-goat.mjs` (or `./claude-goat.mjs` — it's executable) from a project's root.
 import { join, dirname, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -34,6 +34,7 @@ await collect("agents");
 await collect("guidelines");
 await collect("hooks");
 await collect("bin");
+await collect("opencode");
 
 const payload = gzipSync(JSON.stringify(files), { level: 9 }).toString("base64");
 

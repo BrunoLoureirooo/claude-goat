@@ -1,6 +1,6 @@
 ---
-name: opus-worker
-description: "General worker on Opus for work where being wrong is expensive. Good for, among others: design and specs, code and plan review, debugging and root-cause analysis, adversarial checks of a conclusion, synthesis across several worker reports. The list is not exhaustive: use it for any task where a mistake costs more than the extra tokens, or after a cheaper worker failed. The brief defines the task."
+name: deep-worker
+description: "Deep tier (Opus) for work where being wrong is expensive. Good for, among others: design and specs, code and plan review, debugging and root-cause analysis, adversarial checks of a conclusion, synthesis across several worker reports. The list is not exhaustive: use it for any task where a mistake costs more than the extra tokens, or after a cheaper worker failed. The brief defines the task."
 model: opus
 effort: high
 disallowedTools: Agent
