@@ -300,7 +300,7 @@ async function runInstall() {
     console.log(`✓ skill ${name}`);
   }
 
-  if (retired.length) await migrateConfig();
+  await migrateConfig(); // before worker.json is installed, so an older url is not replaced by an empty one
   for (const name of await sourceFiles("agents")) {
     if (name === "orchestrator.md") continue; // part of ORCHESTRATOR_FILES
     await installFile(`agents/${name}`, join("agents", name));

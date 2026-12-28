@@ -44,7 +44,7 @@ function probeWorker() {
     const { up, url, deepseek } = JSON.parse(probe.stdout);
     if (!up && !deepseek?.available) return "";
     const ds = deepseek?.available ? `available (fast=${deepseek.tiers.fast}, standard=${deepseek.tiers.standard})` : "unavailable";
-    return `\nWorker probe: DeepSeek ${ds}; local box ${up ? "UP" : "DOWN"} at ${url}.\n`;
+    return `\nWorker probe: DeepSeek ${ds}; local box ${url ? `${up ? "UP" : "DOWN"} at ${url}` : "not configured"}.\n`;
   } catch {
     return "";
   }

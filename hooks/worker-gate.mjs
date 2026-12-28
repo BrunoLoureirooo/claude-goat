@@ -28,6 +28,10 @@ function refusal({ tool_name: tool, tool_input: input = {}, cwd }) {
     // a saved workflow started by name has no script here and is left alone
     const script = input.script || (input.scriptPath ? readFileSync(resolve(cwd || ".", input.scriptPath), "utf8") : "");
     if (!script || script.includes("worker.mjs") || REASON_ANYWHERE.test(script)) return "";
+    // deep-worker belongs on Claude: a script whose every agent() call names it passes
+    const count = (re) => script.match(re)?.length ?? 0;
+    const agents = count(/\bagent\s*\(/g);
+    if (agents && agents === count(/agentType:\s*['"`]deep-worker['"`]/g)) return "";
     return `While the worker command has a provider, fast and standard work in a workflow goes through it too. Either start several background commands yourself instead of a workflow, or have each such stage run it:
 agent(\`RUN WORKER COMMAND\\nnode ~/.claude/bin/worker.mjs --tier fast --mode explore --dir DIR --timeout 540 <<'BRIEF'\\n<brief>\\nBRIEF\`, { agentType: 'fast-worker' })
 If every agent in the script belongs on Claude, add a comment with the true reason: // why-claude: ${REASONS}`;

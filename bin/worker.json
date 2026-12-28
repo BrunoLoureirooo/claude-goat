@@ -1,5 +1,5 @@
 {
-  "url": "http://100.65.125.13:11434/v1",
+  "url": "",
   "tiers": {
     "fast": "bazobehram/qwen3-coder-next:latest",
     "standard": "bazobehram/qwen3-coder-next:latest"

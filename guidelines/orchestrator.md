@@ -39,7 +39,7 @@ It runs on DeepSeek while it has credit, else on the local box.
 
 - `--mode explore` (read, search, trace, run tests and commands), `edit` (changes files), `web` (searches and reads pages, cites URLs; no `--dir`), `draft` (text only: sees nothing but the brief).
 - `--dir`: the repo or worktree, never the home folder.
-- `--provider local`: for work that must not leave the house.
+- `--provider local`: for work that must not leave the house. If it exits 3, stop and ask the user.
 - Exit 0: done. 1: the attempt failed. 3: no provider, use the Claude agent of that tier. `--tier` is `fast` or `standard`; `--help` shows usage.
 
 DeepSeek is a paid third party that receives the brief and the files read: no secrets in briefs, never point it at credential files. Web briefs carry no private details (names, hosts, addresses, paths, file contents).
