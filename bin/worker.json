@@ -1,0 +1,11 @@
+{
+  "url": "",
+  "tiers": {
+    "fast": "bazobehram/qwen3-coder-next:latest",
+    "standard": "bazobehram/qwen3-coder-next:latest"
+  },
+  "deepseek": {
+    "fast": "deepseek-flash",
+    "standard": "deepseek-v4-pro"
+  }
+}
