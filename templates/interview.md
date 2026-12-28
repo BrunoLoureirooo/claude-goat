@@ -19,7 +19,7 @@ Phase 2 — Shape
 
 4. Invoke the superpowers:brainstorming skill to work out what to build first: the first milestone or vertical slice, its requirements, and what is explicitly out of scope. If superpowers is not installed, run the equivalent interview yourself, one question at a time.
 
-5. Stress-test the result: invoke grill-with-docs if the project has docs or ADRs to test against, otherwise grill-me. Stop when every open question is either resolved or explicitly parked.
+5. Stress-test the result: ask me to type /grill-with-docs if the project has docs or ADRs to test against, otherwise /grill-me (you cannot invoke either yourself), and wait for me to do it. Stop when every open question is either resolved or explicitly parked.
 
 Phase 3 — Plan
 
