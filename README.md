@@ -22,7 +22,7 @@ Why Node and not bash? Claude Code has Node as a hard runtime dependency, so any
 | `guidelines/orchestrator.md`, `hooks/orchestrator-brief.mjs`, `hooks/worker-gate.mjs` | `~/.claude/guidelines/`, `~/.claude/hooks/` | The orchestrator's directions, the SessionStart hook that hands them to each session and the gate; skipped if already there (`--no-orchestrator` to opt out) |
 | `bin/worker.mjs`, `bin/worker.json` | `~/.claude/bin/`, `~/.claude/worker.json` | The worker command and its tier → model map; skipped if already there |
 | `opencode/opencode.json` | `~/.config/opencode/opencode.json` | Adds `provider.deepseek` when the DeepSeek key file exists and there is no such provider yet; other entries are left alone, the old file is backed up |
-| plugins (superpowers, typescript-lsp, security-guidance) | `claude plugin install` | Installed through the claude CLI from the official marketplace, skipped if already installed (`--no-plugins` to opt out) |
+| plugins (superpowers, security-guidance) | `claude plugin install` | Installed through the claude CLI from the official marketplace, skipped if already installed (`--no-plugins` to opt out) |
 | MCP servers (playwright, context7) | `claude mcp add --scope user` | Registered through the claude CLI, skipped if already registered (`--no-plugins` covers these too) |
 | `SETTINGS_PATCH` / `ENV_PATCH` in `install.mjs` | `~/.claude/settings.json` | Edited in place — only the listed keys are merged in, everything else already there (`enabledPlugins`, `theme`, your own `env` vars, …) is left alone. Invalid JSON is reported and left untouched rather than clobbered |
 | ripgrep (`ensureRipgrep` in `install.mjs`) | `brew install ripgrep` (winget on Windows) | The workers search with `rg`; installed if missing, skipped with `--no-ripgrep` |
@@ -50,9 +50,8 @@ With neither flag:
 
 **What each one is for:**
 - `superpowers` — the brainstorm → plan → execute → verify → ship skill loop; see [templates/interview.md](templates/interview.md) for how it's wired into project init.
-- `typescript-lsp` — real-time TS diagnostics after every edit. Needs the `typescript-language-server` binary on `PATH` (`pnpm add -g typescript typescript-language-server` — plain `npm i -g` needs root on systems where Node is installed system-wide). Only useful in TS/JS projects; harmless elsewhere.
 - `security-guidance` — reviews each change for common vulnerabilities and has Claude fix findings in-session.
-- `model: "opus"`, `effortLevel: "high"` and, under `modelSettings` for the opus, sonnet and haiku 5.5 ids, `effortLevel: "high"` + `autoCompactWindow: 300000` — asserted on every run, overriding what was there. `env.CLAUDE_CODE_SUBAGENT_MODEL: "haiku"` is asserted too: subagents that name no model run on Haiku (the workers all name their own).
+- `model: "opus"`, `effortLevel: "high"` and, under `modelSettings` for the opus, sonnet and haiku 5.5, opus and sonnet 5.6 and fable 5.2 ids, `effortLevel: "high"` + `autoCompactWindow: 300000` — asserted on every run, overriding what was there. `env.CLAUDE_CODE_SUBAGENT_MODEL: "haiku"` is asserted too: subagents that name no model run on Haiku (the workers all name their own).
 - `env.ENABLE_STOP_REVIEW: "0"` — `security-guidance` otherwise runs an LLM diff review after every response, not just at commit/push. This disables just that per-turn pass; pattern-based warnings on edits and the LLM review at `git commit`/`git push` still run.
 - `playwright` MCP — the browser the global CLAUDE.md's Real Verification rule drives for UI work.
 - `context7` MCP — up-to-date library docs on demand, so scaffolded code isn't written against a stale training-cutoff API.
@@ -84,7 +83,7 @@ Modes: **explore** (read-only) and **edit** drive [opencode](https://opencode.ai
 mkdir -p ~/.config/deepseek && read -rs 'k?DeepSeek key: ' && (umask 077; print -r -- "$k" > ~/.config/deepseek/key); unset k
 ```
 
-The installer adds the provider to opencode's global config, so `opencode run -m deepseek/deepseek-flash` works on its own too. **Turn it off by emptying the key file** (`: > ~/.config/deepseek/key`). Do not delete it while `opencode.json` refers to it: opencode then rejects its whole config. Privacy: DeepSeek receives the brief and any files the agent reads; its policy says data is stored in China and may be used for training. Explore and edit refuse a folder that has `opencode.json` or `.opencode/`, in it or above it, since opencode would run code from them (exit 3). A repo's `AGENTS.md` (else `CLAUDE.md`) is passed as instructions. In explore and edit, opencode is told to deny reads of `.env` files, the usual credential folders and anything outside the work directory; these rules stop accidental reads only, since a model with a shell can get around them.
+The installer adds the provider to opencode's global config, so `opencode run -m deepseek/deepseek-flash` works on its own too. **Turn it off by emptying the key file** (`: > ~/.config/deepseek/key`). Do not delete it while `opencode.json` refers to it: opencode then rejects its whole config. Privacy: DeepSeek receives the brief and any files the agent reads; its policy says data is stored in China and may be used for training. Explore, edit and web refuse to start when the work folder (for web, a new temp folder) has `opencode.json` or `.opencode/`, in it or above it, since opencode would run code from them (exit 3). A repo's `AGENTS.md` (else `CLAUDE.md`) is passed as instructions. In explore and edit, opencode is told to deny reads of `.env` files, the usual credential folders and anything outside the work directory; these rules stop accidental reads only, since a model with a shell can get around them.
 
 **Local box** (optional): set the box's Ollama URL (`http://<host>:11434/v1`) as `url` in `~/.claude/worker.json`; it is empty by default, which leaves the box off, and an upgrade carries it over from `local-llm.json`. The same file names a model per tier. On a 64 GB box, use one model for both: a second one cannot stay loaded beside an 80B model. A tier whose model isn't installed is not served locally (`ollama pull <model>` on the box). `node ~/.claude/bin/worker.mjs --probe` shows what is up. Overrides: `LOCAL_LLM_URL`, `LOCAL_LLM_TIMEOUT_S` (default 600). `LOCAL_LLM=off` in a session turns the worker command's directions and the gate off.
 
@@ -129,12 +128,12 @@ Run from anywhere other than the repo itself with no flags, it does both — the
 Then it launches `claude` with [templates/interview.md](templates/interview.md) as the prompt, which runs three phases in one session:
 
 1. **Configure** — inspects any existing code first, interviews you one question at a time (what's the project, working style, stack, commands, design rules), and rewrites `CLAUDE.md` + `docs/DESIGN.md` from your answers — every placeholder replaced or its section deleted, capped at 200 lines.
-2. **Shape** — brainstorms the first milestone with `superpowers:brainstorming`, then stress-tests it with `grill-with-docs`/`grill-me` until open questions are resolved or parked.
+2. **Shape** — brainstorms the first milestone with `superpowers:brainstorming`, then asks you to type `/grill-with-docs` or `/grill-me` to stress-test it until open questions are resolved or parked.
 3. **Plan** — turns the shaped milestone into an implementation plan via `superpowers:writing-plans`, saved to `docs/features/<feature>.md`, with deferred work recorded in CLAUDE.md's TODOs.
 
 So one command takes an empty directory to configured-with-a-plan.
 
-Tip: alias it — `alias claude-init='node ~/Projects/claude_configs/install.mjs'`.
+Tip: alias it — `alias claude-init='node ~/Projects/claude-goat/install.mjs'`.
 
 ## Portable single file
 
@@ -161,13 +160,13 @@ An install is just "put the folder in the right place" — if you'd rather not r
 **macOS / Linux:**
 
 ```bash
-mkdir -p ~/.claude/skills ~/.claude/agents ~/.claude/guidelines ~/.claude/hooks && cp -r skills/* ~/.claude/skills/ && cp agents/*.md ~/.claude/agents/ && cp guidelines/orchestrator.md ~/.claude/guidelines/ && cp hooks/orchestrator-brief.mjs hooks/worker-gate.mjs ~/.claude/hooks/ && mkdir -p ~/.claude/bin && cp bin/worker.mjs ~/.claude/bin/ && cp global/CLAUDE.md ~/.claude/CLAUDE.md
+mkdir -p ~/.claude/skills ~/.claude/agents ~/.claude/guidelines ~/.claude/hooks && cp -r skills/* ~/.claude/skills/ && cp agents/*.md ~/.claude/agents/ && cp guidelines/orchestrator.md ~/.claude/guidelines/ && cp hooks/orchestrator-brief.mjs hooks/worker-gate.mjs ~/.claude/hooks/ && mkdir -p ~/.claude/bin && cp bin/worker.mjs ~/.claude/bin/ && cp global/CLAUDE.md ~/.claude/CLAUDE.md && { [ -f ~/.claude/worker.json ] || cp bin/worker.json ~/.claude/worker.json; }
 ```
 
 **Windows PowerShell:**
 
 ```powershell
-mkdir "$HOME\.claude\bin","$HOME\.claude\skills","$HOME\.claude\agents","$HOME\.claude\guidelines","$HOME\.claude\hooks" -Force; cp -r skills\* "$HOME\.claude\skills\"; cp agents\*.md "$HOME\.claude\agents\"; cp guidelines\orchestrator.md "$HOME\.claude\guidelines\"; cp hooks\orchestrator-brief.mjs,hooks\worker-gate.mjs "$HOME\.claude\hooks\"; cp bin\worker.mjs "$HOME\.claude\bin\"; cp global\CLAUDE.md "$HOME\.claude\CLAUDE.md"
+mkdir "$HOME\.claude\bin","$HOME\.claude\skills","$HOME\.claude\agents","$HOME\.claude\guidelines","$HOME\.claude\hooks" -Force; cp -r skills\* "$HOME\.claude\skills\"; cp agents\*.md "$HOME\.claude\agents\"; cp guidelines\orchestrator.md "$HOME\.claude\guidelines\"; cp hooks\orchestrator-brief.mjs,hooks\worker-gate.mjs "$HOME\.claude\hooks\"; cp bin\worker.mjs "$HOME\.claude\bin\"; cp global\CLAUDE.md "$HOME\.claude\CLAUDE.md"; if (!(Test-Path "$HOME\.claude\worker.json")) { cp bin\worker.json "$HOME\.claude\worker.json" }
 ```
 
 The copies overwrite what is there, and they don't edit `settings.json`: the orchestrator only switches on once `settings.json` has `"agent": "orchestrator"` and a `SessionStart` hook running `node <home>/.claude/hooks/orchestrator-brief.mjs`; the gate also needs its own `PreToolUse` entry with matcher `"Agent|Workflow"` running `node <home>/.claude/hooks/worker-gate.mjs` (copy only `agents/*-worker.md` if you want the workers alone).
@@ -201,12 +200,12 @@ claude-goat/
 │   ├── orchestrator-brief.mjs # SessionStart hook that injects those directions
 │   └── worker-gate.mjs        # PreToolUse hook that keeps fast/standard work on the command
 ├── docs/
-│   └── claude-code-notes.md # Claude Code behaviour observed while building the above
+│   ├── claude-code-notes.md # Claude Code behaviour observed while building the above
+│   └── superpowers/specs/   # design specs
 └── skills/
     ├── caveman/             # ultra-compressed output mode (~75% fewer tokens)
     ├── grill-with-docs/     # stress-test a plan against domain docs/ADRs
-    ├── impeccable/          # frontend design/audit toolkit (reference docs + scripts)
-    └── quick-fix/           # speed mode: skip ceremony + verification for low-stakes edits
+    └── impeccable/          # frontend design/audit toolkit (reference docs + scripts)
 ```
 
 ## Verifying it loaded
