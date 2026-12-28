@@ -81,7 +81,7 @@ The directions also make the orchestrator answer **caveman-style** (terse) in ev
 
 ## Skills
 
-Three hand-written skills ship in `skills/` and are copied into `~/.claude/skills/` during setup:
+Three skills ship in `skills/` and are copied into `~/.claude/skills/` during setup:
 
 - **`caveman`** — ultra-compressed output mode: drops filler, articles and pleasantries (~75% fewer tokens) while keeping technical accuracy. Invoked by `/caveman` or "caveman mode"; the orchestrator's own replies use its core rules.
 - **`grill-with-docs`** — a relentless one-question-at-a-time interview that stress-tests a plan against the project's domain model, sharpens terminology, and updates `CONTEXT.md`/ADRs as decisions crystallise.
