@@ -7,7 +7,7 @@ Personal Claude Code setup, deployable to any machine in one command. It install
 Clone the repo and run the installer:
 
 ```bash
-git clone <this-repo> && cd claude-goat && node install.mjs
+git clone https://github.com/BrunoLoureirooo/claude-goat && cd claude-goat && node install.mjs
 ```
 
 The installer is plain Node on purpose: Claude Code already requires Node, so `node install.mjs` runs identically on macOS, Windows and Linux — no separate shell scripts to keep in sync.
