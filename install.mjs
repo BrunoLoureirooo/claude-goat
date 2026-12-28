@@ -68,7 +68,7 @@ const MCPS = [
 // top-level settings.json keys asserted on every run (merged in, not replaced wholesale)
 const SETTINGS_PATCH = { model: "opus", effortLevel: "high" };
 // per-model overrides merged into settings.json's "modelSettings" (same values for every model)
-const MODEL_IDS = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-6", "claude-sonnet-5-6", "claude-fable-5-2"];
+const MODEL_IDS = ["claude-opus-5-6", "claude-sonnet-5-6", "claude-fable-5-2"];
 const MODEL_SETTINGS_PATCH = { effortLevel: "high", autoCompactWindow: 300000 };
 // env vars merged into settings.json's "env" object, alongside whatever the user already has
 const ENV_PATCH = { ENABLE_STOP_REVIEW: "0", CLAUDE_CODE_SUBAGENT_MODEL: "haiku" }; // haiku: subagents that name no model // security-guidance: skip the per-turn Stop review
